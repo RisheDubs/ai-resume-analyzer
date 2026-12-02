@@ -2,6 +2,7 @@
 
 **Live demo:** https://d13hnc4jdk2cj2.cloudfront.net/
 
+
 A cloud-native, serverless web app that helps students and professionals improve their resumes with Generative AI. Upload a PDF or image, name the role you want, and in about 30 seconds you get an ATS score, the keywords you're missing and specific fixes. Your file is deleted automatically after 30 days.
 
 <img width="1915" height="932" alt="homepage" src="https://github.com/user-attachments/assets/0e4f96bd-addf-4e79-a4c8-af9045f5c511" />
