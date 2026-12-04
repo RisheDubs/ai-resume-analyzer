@@ -4,6 +4,7 @@ import time
 import urllib.parse
 
 import boto3
+from botocore.exceptions import ClientError
 
 from analyzer import MODEL_ID, analyze_resume
 
@@ -40,6 +41,33 @@ def set_status(resume_id, status, **fields):
     )
 
 
+def claim(resume_id):
+    """Move a request from PENDING to PROCESSING, exactly once.
+
+    An upload link stays valid for 5 minutes and can be used more than once,
+    and every upload fires this function. Only the first upload for a request
+    that the API actually created (status PENDING) gets processed; repeats and
+    objects with no matching request are skipped, so they cost nothing.
+    """
+    try:
+        table.update_item(
+            Key={"resumeId": resume_id},
+            UpdateExpression="SET #s = :processing, updatedAt = :u",
+            ConditionExpression="#s = :pending",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={
+                ":processing": "PROCESSING",
+                ":pending": "PENDING",
+                ":u": int(time.time()),
+            },
+        )
+        return True
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
 # ---------- Textract ----------
 
 def lines_from_blocks(blocks):
@@ -66,15 +94,15 @@ def extract_from_pdf(bucket, key):
         job_status = response["JobStatus"]
         if job_status in ("SUCCEEDED", "PARTIAL_SUCCESS"):
             break
-            if job_status == "FAILED":
-                code = response.get("StatusMessage", "UNKNOWN")
-                friendly = {
-                    "INVALID_IMAGE_TYPE": "This file couldn't be read. Please upload a standard, "
-                                        "non-password-protected PDF, PNG or JPEG.",
-                    "UNSUPPORTED_DOCUMENT": "This document format isn't supported. Try saving it again as PDF.",
-                }.get(code, "We couldn't read this document. Please try a different file.")
-                log("textract_job_failed", jobId=job_id, code=code)
-                raise RuntimeError(friendly)
+        if job_status == "FAILED":
+            code = response.get("StatusMessage", "UNKNOWN")
+            friendly = {
+                "INVALID_IMAGE_TYPE": "This file couldn't be read. Please upload a standard, "
+                                    "non-password-protected PDF, PNG or JPEG.",
+                "UNSUPPORTED_DOCUMENT": "This document format isn't supported. Try saving it again as PDF.",
+            }.get(code, "We couldn't read this document. Please try a different file.")
+            log("textract_job_failed", jobId=job_id, code=code)
+            raise RuntimeError(friendly)
         if time.time() > deadline:
             raise TimeoutError("Textract took too long to process the document")
         time.sleep(POLL_INTERVAL_SECONDS)
@@ -109,8 +137,11 @@ def lambda_handler(event, context):
         filename = key.split("/")[-1]
         resume_id, _, extension = filename.rpartition(".")
 
+        if not claim(resume_id):
+            log("upload_ignored", resumeId=resume_id, key=key,
+                reason="already processed, or no matching request")
+            continue
         log("processing_started", resumeId=resume_id, key=key)
-        set_status(resume_id, "PROCESSING")
         file_size = record["s3"]["object"].get("size", 0)
         if file_size > MAX_FILE_BYTES:
             log("processing_failed", resumeId=resume_id, error="File too large", bytes=file_size)

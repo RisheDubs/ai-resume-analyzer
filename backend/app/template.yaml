@@ -7,6 +7,11 @@ Parameters:
     Type: String
     Default: us.amazon.nova-lite-v1:0
     Description: Bedrock model or inference profile ID used for analysis
+  DailyAnalysisLimit:
+    Type: Number
+    Default: 10
+    MinValue: 0
+    Description: Analyses allowed per UTC day for all visitors combined (0 = no limit)
   AlertEmail:
     Type: String
     Default: rishekeshris@gmail.com
@@ -112,13 +117,16 @@ Resources:
           BUCKET_NAME: !Ref ResumesBucket
           TABLE_NAME: !Ref ResultsTable
           ALLOWED_ORIGIN: !Sub "https://${WebsiteDistribution.DomainName}"
+          DAILY_LIMIT: !Ref DailyAnalysisLimit
       Policies:
         - Statement:
             - Effect: Allow
               Action: s3:PutObject
               Resource: !Sub "${ResumesBucket.Arn}/uploads/*"
             - Effect: Allow
-              Action: dynamodb:PutItem
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem       # the shared daily counter
               Resource: !GetAtt ResultsTable.Arn
       Events:
         UploadUrl:
