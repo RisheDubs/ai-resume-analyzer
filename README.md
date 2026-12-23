@@ -21,7 +21,8 @@ A cloud-native, serverless web app that helps students and professionals improve
 - [Setup & deployment](#setup--deployment)
 - [Progress log](#progress-log)
 - [Roadmap](#roadmap)
-- [Credits](#credits) 
+- [Credits](#credits)
+  
   
 ## Features
 
